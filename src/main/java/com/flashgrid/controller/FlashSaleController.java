@@ -1,5 +1,6 @@
 package com.flashgrid.controller;
 
+import com.flashgrid.dto.FlashItemResponse;
 import com.flashgrid.model.FlashItem;
 import com.flashgrid.model.Order;
 import com.flashgrid.service.FlashSaleService;
@@ -20,6 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -39,6 +41,18 @@ public class FlashSaleController {
                 request.startTime(),
                 request.endTime());
         return ResponseEntity.status(HttpStatus.CREATED).body(FlashSaleResponse.from(item));
+    }
+
+    /** All sales with live stock and status (UPCOMING / LIVE / ENDED). */
+    @GetMapping
+    public List<FlashItemResponse> getAllSales() {
+        return flashSaleService.getAllSales();
+    }
+
+    /** One sale with live stock and status. */
+    @GetMapping("/{id}")
+    public FlashItemResponse getSale(@PathVariable Long id) {
+        return flashSaleService.getSale(id);
     }
 
     /** Reloads an existing item's stock/time window from PostgreSQL into Redis. */

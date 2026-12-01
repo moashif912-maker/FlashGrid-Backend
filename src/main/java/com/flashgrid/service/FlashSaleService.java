@@ -1,8 +1,10 @@
 package com.flashgrid.service;
 
+import com.flashgrid.dto.FlashItemResponse;
 import com.flashgrid.model.FlashItem;
 import com.flashgrid.model.Order;
 import com.flashgrid.model.OrderStatus;
+import com.flashgrid.model.SaleStatus;
 import com.flashgrid.repository.FlashItemRepository;
 import com.flashgrid.repository.OrderRepository;
 import lombok.RequiredArgsConstructor;
@@ -21,6 +23,7 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -172,6 +175,63 @@ public class FlashSaleService {
     }
 
     // ------------------------------------------------------------------
+    // Read APIs (list / single sale for the frontend)
+    // ------------------------------------------------------------------
+
+    /** All sales, newest first, each with live stock and computed status. */
+    public List<FlashItemResponse> getAllSales() {
+        return flashItemRepository.findAll().stream()
+                .sorted(Comparator.comparing(FlashItem::getId).reversed())
+                .map(this::toResponse)
+                .toList();
+    }
+
+    /** One sale in the same shape as the list. */
+    public FlashItemResponse getSale(Long id) {
+        FlashItem item = flashItemRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Flash sale " + id + " not found"));
+        return toResponse(item);
+    }
+
+    private FlashItemResponse toResponse(FlashItem item) {
+        return new FlashItemResponse(
+                item.getId(),
+                item.getTitle(),
+                item.getStock(),
+                readAvailableStock(item),
+                item.getPrice(),
+                item.getStartTime(),
+                item.getEndTime(),
+                computeStatus(item)
+        );
+    }
+
+    /** Redis stock if present, otherwise the stock stored in PostgreSQL. */
+    private long readAvailableStock(FlashItem item) {
+        try {
+            String value = redis.opsForValue().get(STOCK_KEY + item.getId());
+            if (value != null) {
+                return Long.parseLong(value);
+            }
+        } catch (Exception e) {
+            log.warn("Could not read Redis stock for item {}, using DB value", item.getId(), e);
+        }
+        return item.getStock();
+    }
+
+    private SaleStatus computeStatus(FlashItem item) {
+        LocalDateTime now = LocalDateTime.now();
+        if (now.isBefore(item.getStartTime())) {
+            return SaleStatus.UPCOMING;
+        }
+        if (now.isAfter(item.getEndTime())) {
+            return SaleStatus.ENDED;
+        }
+        return SaleStatus.LIVE;
+    }
+
+    // ------------------------------------------------------------------
     // Internals
     // ------------------------------------------------------------------
 
@@ -233,4 +293,5 @@ public class FlashSaleService {
     private long toEpochMillis(LocalDateTime time) {
         return time.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
     }
+
 }
